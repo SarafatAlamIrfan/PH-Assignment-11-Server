@@ -3,6 +3,7 @@ const cors = require("cors");
 require("dotenv").config();
 
 const { connectDB } = require("./config/db");
+const authRoutes = require("./routes/auth");
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -30,6 +31,8 @@ app.get("/", (req, res) => {
   res.send({ message: "Ekota server is running" });
 });
 
+// routes
+app.use(authRoutes);
 
 // unknown routes
 app.use((req, res) => {
