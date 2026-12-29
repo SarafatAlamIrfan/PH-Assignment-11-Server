@@ -5,7 +5,7 @@ const verifyToken = require("../middleware/verifyToken");
 const { verifyCreator } = require("../middleware/verifyRole");
 const { CATEGORIES } = require("../utils/constants");
 const { toObjectId, getPagination, escapeRegex } = require("../utils/helpers");
-const { startOfToday } = require("../utils/campaignHelpers");
+const { startOfToday, deleteCampaignWithRefunds } = require("../utils/campaignHelpers");
 
 const router = express.Router();
 const { campaigns, contributions, users } = collections;
@@ -211,6 +211,43 @@ router.post("/campaigns", verifyToken, verifyCreator, async (req, res) => {
   };
   const result = await campaigns.insertOne(campaign);
   res.status(201).send({ insertedId: result.insertedId });
+});
+
+// creator: update title, story and reward info only
+router.patch("/campaigns/:id", verifyToken, verifyCreator, async (req, res) => {
+  const _id = toObjectId(req.params.id);
+  const campaign = _id && (await campaigns.findOne({ _id }));
+  if (!campaign || campaign.creator_email !== req.user.email) {
+    return res.status(404).send({ message: "Campaign not found" });
+  }
+
+  const { title, story, reward_info } = req.body;
+  if (!title?.trim() || !story?.trim() || !reward_info?.trim()) {
+    return res.status(400).send({ message: "Title, story and reward info are required" });
+  }
+
+  await campaigns.updateOne(
+    { _id },
+    { $set: { title: title.trim(), story: story.trim(), reward_info: reward_info.trim() } }
+  );
+  // keep the saved title in contributions up to date
+  await contributions.updateMany(
+    { campaign_id: req.params.id },
+    { $set: { campaign_title: title.trim() } }
+  );
+  res.send({ success: true });
+});
+
+// creator: delete a campaign and refund the supporters
+router.delete("/campaigns/:id", verifyToken, verifyCreator, async (req, res) => {
+  const _id = toObjectId(req.params.id);
+  const campaign = _id && (await campaigns.findOne({ _id }));
+  if (!campaign || campaign.creator_email !== req.user.email) {
+    return res.status(404).send({ message: "Campaign not found" });
+  }
+
+  const result = await deleteCampaignWithRefunds(campaign, "deleted by its creator");
+  res.send({ success: true, ...result });
 });
 
 module.exports = router;
