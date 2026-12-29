@@ -9,6 +9,8 @@ const contributionRoutes = require("./routes/contributions");
 const creatorRoutes = require("./routes/creator");
 const paymentRoutes = require("./routes/payments");
 const notificationRoutes = require("./routes/notifications");
+const reportRoutes = require("./routes/reports");
+const adminRoutes = require("./routes/admin");
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -43,6 +45,8 @@ app.use(contributionRoutes);
 app.use(creatorRoutes);
 app.use(paymentRoutes);
 app.use(notificationRoutes);
+app.use(reportRoutes);
+app.use(adminRoutes);
 
 // unknown routes
 app.use((req, res) => {
