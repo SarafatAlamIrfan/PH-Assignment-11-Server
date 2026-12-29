@@ -4,7 +4,7 @@ const { collections } = require("../config/db");
 const verifyToken = require("../middleware/verifyToken");
 const { verifyCreator } = require("../middleware/verifyRole");
 const { CATEGORIES } = require("../utils/constants");
-const { toObjectId, getPagination } = require("../utils/helpers");
+const { toObjectId, getPagination, escapeRegex } = require("../utils/helpers");
 const { startOfToday } = require("../utils/campaignHelpers");
 
 const router = express.Router();
@@ -23,14 +23,100 @@ async function optionalUser(req) {
 }
 
 // explore campaigns: approved and deadline not passed
+// search, category, goal range, sort and pagination run in one aggregation
 router.get("/campaigns", async (req, res) => {
+  const { search, category, minGoal, maxGoal, sort, ending } = req.query;
   const { page, limit, skip } = getPagination(req.query, 9);
-  const query = { status: "approved", deadline: { $gte: startOfToday() } };
+
+  const match = { status: "approved", deadline: { $gte: startOfToday() } };
+  if (search) {
+    const pattern = { $regex: escapeRegex(search.trim()), $options: "i" };
+    match.$or = [{ title: pattern }, { creator_name: pattern }, { category: pattern }];
+  }
+  if (category) {
+    match.category = { $in: category.split(",").filter((c) => CATEGORIES.includes(c)) };
+  }
+  if (minGoal || maxGoal) {
+    match.funding_goal = {};
+    if (minGoal) match.funding_goal.$gte = Number(minGoal);
+    if (maxGoal) match.funding_goal.$lte = Number(maxGoal);
+  }
+  if (ending === "week") {
+    const nextWeek = new Date(startOfToday());
+    nextWeek.setDate(nextWeek.getDate() + 7);
+    match.deadline.$lte = nextWeek;
+  }
+
+  const sortOptions = {
+    newest: { created_at: -1 },
+    deadline: { deadline: 1 },
+    funded: { amount_raised: -1 },
+    goal: { funding_goal: 1 },
+    progress: { progress: -1 },
+  };
+
+  // aggregation: filter, add a progress field, sort, then cut out one page
   const [items, total] = await Promise.all([
-    campaigns.find(query, { projection: { story: 0 } }).sort({ created_at: -1 }).skip(skip).limit(limit).toArray(),
-    campaigns.countDocuments(query),
+    campaigns
+      .aggregate([
+        { $match: match },
+        { $addFields: { progress: { $divide: ["$amount_raised", "$funding_goal"] } } },
+        { $sort: sortOptions[sort] || sortOptions.newest },
+        { $skip: skip },
+        { $limit: limit },
+        { $project: { story: 0 } },
+      ])
+      .toArray(),
+    campaigns.countDocuments(match),
   ]);
-  res.send({ campaigns: items, total, page, totalPages: Math.max(Math.ceil(total / limit), 1) });
+
+  res.send({
+    campaigns: items,
+    total,
+    page,
+    totalPages: Math.max(Math.ceil(total / limit), 1),
+  });
+});
+
+// top 6 campaigns that raised the most credits
+router.get("/campaigns/top", async (req, res) => {
+  const list = await campaigns
+    .find({ status: "approved" }, { projection: { story: 0 } })
+    .sort({ amount_raised: -1 })
+    .limit(6)
+    .toArray();
+  res.send(list);
+});
+
+// numbers for the home page
+router.get("/campaigns/impact", async (req, res) => {
+  const approved = await campaigns
+    .find({ status: "approved" }, { projection: { amount_raised: 1, funding_goal: 1 } })
+    .toArray();
+  const creditsRaised = approved.reduce((sum, c) => sum + (c.amount_raised || 0), 0);
+  const fullyFunded = approved.filter((c) => c.amount_raised >= c.funding_goal).length;
+  const supporters = await users.countDocuments({ role: "supporter" });
+  const contributionCount = await contributions.countDocuments({ status: "approved" });
+
+  res.send({
+    creditsRaised,
+    campaigns: approved.length,
+    fullyFunded,
+    supporters,
+    contributions: contributionCount,
+  });
+});
+
+// open campaign count for every category
+router.get("/campaigns/categories", async (req, res) => {
+  const counts = await campaigns
+    .aggregate([
+      { $match: { status: "approved", deadline: { $gte: startOfToday() } } },
+      { $group: { _id: "$category", count: { $sum: 1 } } },
+    ])
+    .toArray();
+  const map = Object.fromEntries(counts.map((c) => [c._id, c.count]));
+  res.send(CATEGORIES.map((name) => ({ name, count: map[name] || 0 })));
 });
 
 // creator: own campaigns, latest deadline first
