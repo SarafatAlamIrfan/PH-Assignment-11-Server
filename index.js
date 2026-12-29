@@ -4,6 +4,7 @@ require("dotenv").config();
 
 const { connectDB } = require("./config/db");
 const authRoutes = require("./routes/auth");
+const campaignRoutes = require("./routes/campaigns");
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -33,6 +34,7 @@ app.get("/", (req, res) => {
 
 // routes
 app.use(authRoutes);
+app.use(campaignRoutes);
 
 // unknown routes
 app.use((req, res) => {
