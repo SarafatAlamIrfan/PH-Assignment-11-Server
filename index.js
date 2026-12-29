@@ -7,6 +7,7 @@ const authRoutes = require("./routes/auth");
 const campaignRoutes = require("./routes/campaigns");
 const contributionRoutes = require("./routes/contributions");
 const creatorRoutes = require("./routes/creator");
+const paymentRoutes = require("./routes/payments");
 const notificationRoutes = require("./routes/notifications");
 
 const app = express();
@@ -40,6 +41,7 @@ app.use(authRoutes);
 app.use(campaignRoutes);
 app.use(contributionRoutes);
 app.use(creatorRoutes);
+app.use(paymentRoutes);
 app.use(notificationRoutes);
 
 // unknown routes
