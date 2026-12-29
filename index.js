@@ -6,6 +6,7 @@ const { connectDB } = require("./config/db");
 const authRoutes = require("./routes/auth");
 const campaignRoutes = require("./routes/campaigns");
 const contributionRoutes = require("./routes/contributions");
+const notificationRoutes = require("./routes/notifications");
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -37,6 +38,7 @@ app.get("/", (req, res) => {
 app.use(authRoutes);
 app.use(campaignRoutes);
 app.use(contributionRoutes);
+app.use(notificationRoutes);
 
 // unknown routes
 app.use((req, res) => {
