@@ -1,5 +1,6 @@
 const express = require("express");
 const bcrypt = require("bcryptjs");
+const { OAuth2Client } = require("google-auth-library");
 const { collections } = require("../config/db");
 const verifyToken = require("../middleware/verifyToken");
 const { SIGNUP_CREDITS } = require("../utils/constants");
@@ -7,6 +8,7 @@ const { createToken, publicUser } = require("../utils/helpers");
 
 const router = express.Router();
 const { users } = collections;
+const googleClient = new OAuth2Client();
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -91,6 +93,45 @@ router.post("/auth/login", async (req, res) => {
   }
 
   res.send({ token: createToken(user), user: publicUser(user) });
+});
+
+// Google sign in - the client sends the Google ID token
+// a new Google user is created once with the role they picked (supporter by default)
+router.post("/auth/google", async (req, res) => {
+  const { credential, role } = req.body;
+  if (!credential) {
+    return res.status(400).send({ message: "Google credential is missing" });
+  }
+
+  let payload;
+  try {
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: process.env.GOOGLE_CLIENT_ID,
+    });
+    payload = ticket.getPayload();
+  } catch (error) {
+    return res.status(401).send({ message: "Google sign in failed" });
+  }
+
+  const email = payload.email.toLowerCase();
+  let user = await users.findOne({ email });
+  let isNew = false;
+
+  if (!user) {
+    user = newUser({
+      name: payload.name || email.split("@")[0],
+      email,
+      photo: payload.picture,
+      role: pickRole(email, role),
+      provider: "google",
+    });
+    const result = await users.insertOne(user);
+    user._id = result.insertedId;
+    isNew = true;
+  }
+
+  res.send({ token: createToken(user), user: publicUser(user), isNew });
 });
 
 // current user (with fresh credits)
